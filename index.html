@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scroll Animation</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      background: #0a0a0f;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      overflow-x: hidden;
+    }
+
+    /* Tall scroll container to give scroll distance */
+    #scroll-driver {
+      height: 1000vh;
+      position: relative;
+    }
+
+    /* Sticky wrapper holds everything fixed during scroll */
+    #sticky-scene {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      width: 100%;
+      overflow: hidden;
+    }
+
+    /* Gradient background */
+    #bg-gradient {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(160deg, #0d0d0d 0%, #111118 40%, #080810 100%);
+      z-index: 0;
+    }
+
+    /* Subtle animated grain overlay */
+    #bg-gradient::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+      opacity: 0.3;
+      z-index: 1;
+    }
+
+    /* Three.js canvas */
+    #three-canvas {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+    }
+
+    /* Hero headline */
+    #hero {
+      position: absolute;
+      top: calc(50% + 32px);
+      left: 0;
+      transform: translateY(-50%);
+      z-index: 10;
+      padding: 0 72px;
+      pointer-events: none;
+    }
+
+    #hero h1 {
+      font-size: clamp(2rem, 5vw, 4rem);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: #ffffff;
+      max-width: 600px;
+    }
+
+    #hero p {
+      margin-top: 14px;
+      font-size: clamp(0.85rem, 1.4vw, 1rem);
+      color: rgba(255, 255, 255, 0.5);
+      font-weight: 400;
+      letter-spacing: 0.02em;
+    }
+
+    /* Scroll progress indicator */
+    #progress-bar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      height: 2px;
+      background: linear-gradient(90deg, #7c3aed, #38bdf8);
+      z-index: 100;
+      width: 0%;
+      transition: width 0.05s linear;
+    }
+
+    /* Scroll hint */
+    #scroll-hint {
+      position: absolute;
+      bottom: 40px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      color: rgba(255,255,255,0.35);
+      font-size: 0.75rem;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      animation: fadeUpDown 2s ease-in-out infinite;
+      pointer-events: none;
+    }
+
+    #scroll-hint svg {
+      width: 20px;
+      height: 20px;
+      stroke: rgba(255,255,255,0.35);
+    }
+
+    @keyframes fadeUpDown {
+      0%, 100% { opacity: 0.4; transform: translateX(-50%) translateY(0); }
+      50%       { opacity: 0.9; transform: translateX(-50%) translateY(6px); }
+    }
+
+    /* Frame counter (dev aid, subtle) */
+    #frame-counter {
+      position: fixed;
+      bottom: 20px;
+      right: 24px;
+      z-index: 100;
+      color: rgba(255,255,255,0.2);
+      font-size: 0.7rem;
+      font-family: monospace;
+      letter-spacing: 0.05em;
+    }
+
+    /* ── Navbar ─────────────────────────────────────────────────────────── */
+    #navbar {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 40px;
+      height: 64px;
+      background: rgba(10,10,15,0.55);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-bottom: 1px solid rgba(255,255,255,0.07);
+    }
+
+    #nav-logo {
+      font-size: 1rem;
+      font-weight: 700;
+      color: #fff;
+      letter-spacing: -0.01em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      text-decoration: none;
+    }
+
+    #nav-logo svg {
+      width: 28px; height: 28px;
+      fill: none;
+      stroke: #fff;
+      stroke-width: 1.6;
+    }
+
+    #nav-links {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .nav-link {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 16px;
+      border-radius: 8px;
+      color: rgba(255,255,255,0.55);
+      font-size: 0.82rem;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      cursor: pointer;
+      text-decoration: none;
+      border: none;
+      background: none;
+      font-family: inherit;
+      transition: color 0.18s, background 0.18s;
+    }
+
+    .nav-link svg {
+      width: 15px; height: 15px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex-shrink: 0;
+    }
+
+    .nav-link:hover {
+      color: #fff;
+      background: rgba(255,255,255,0.08);
+    }
+
+    .nav-link.active {
+      color: #fff;
+      background: rgba(255,255,255,0.1);
+    }
+
+    #nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .nav-icon-btn {
+      width: 36px; height: 36px;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.1);
+      background: rgba(255,255,255,0.05);
+      color: rgba(255,255,255,0.6);
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+      transition: color 0.18s, background 0.18s, border-color 0.18s;
+    }
+
+    .nav-icon-btn:hover {
+      color: #fff;
+      background: rgba(255,255,255,0.12);
+      border-color: rgba(255,255,255,0.22);
+    }
+
+    .nav-icon-btn svg {
+      width: 16px; height: 16px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .nav-cta {
+      padding: 8px 18px;
+      border-radius: 8px;
+      background: #fff;
+      color: #0a0a0f;
+      font-size: 0.82rem;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      border: none;
+      cursor: pointer;
+      font-family: inherit;
+      transition: opacity 0.18s;
+    }
+
+    .nav-cta:hover { opacity: 0.88; }
+
+    /* ── Bottom control bar ──────────────────────────────────────────────── */
+    #controls {
+      position: fixed;
+      bottom: 32px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 100;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      background: rgba(10,10,15,0.6);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 100px;
+      padding: 6px 8px;
+    }
+
+    .ctrl-btn {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 18px;
+      border-radius: 100px;
+      border: none;
+      background: transparent;
+      color: rgba(255,255,255,0.7);
+      font-size: 0.78rem;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      font-weight: 500;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: background 0.18s, color 0.18s;
+      user-select: none;
+    }
+
+    .ctrl-btn:hover {
+      background: rgba(255,255,255,0.1);
+      color: #fff;
+    }
+
+    .ctrl-btn svg {
+      width: 13px;
+      height: 13px;
+      fill: currentColor;
+      flex-shrink: 0;
+    }
+
+    .ctrl-btn.active {
+      background: rgba(255,255,255,0.15);
+      color: #fff;
+    }
+
+    .ctrl-divider {
+      width: 1px;
+      height: 20px;
+      background: rgba(255,255,255,0.12);
+      border-radius: 1px;
+    }
+
+    /* Loading overlay */
+    #loading {
+      position: fixed;
+      inset: 0;
+      background: #0a0a0f;
+      z-index: 200;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 24px;
+      transition: opacity 0.6s ease;
+    }
+
+    #loading.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #loading-bar-track {
+      width: 260px;
+      height: 2px;
+      background: rgba(255,255,255,0.1);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    #loading-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #7c3aed, #38bdf8);
+      border-radius: 2px;
+      transition: width 0.1s linear;
+    }
+
+    #loading p {
+      color: rgba(255,255,255,0.4);
+      font-size: 0.8rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Navbar -->
+  <nav id="navbar">
+    <!-- Logo -->
+    <a id="nav-logo" href="#">
+      <svg viewBox="0 0 28 28"><circle cx="14" cy="14" r="10"/><path d="M9 14l3 3 7-7"/></svg>
+      Frameplay
+    </a>
+
+    <!-- Nav links -->
+    <div id="nav-links">
+      <a class="nav-link active" href="#">
+        <svg viewBox="0 0 24 24"><path d="M3 9.5L12 3l9 6.5V20a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9.5z"/><path d="M9 21V12h6v9"/></svg>
+        Home
+      </a>
+      <a class="nav-link" href="#">
+        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        Gallery
+      </a>
+      <a class="nav-link" href="#">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 3"/></svg>
+        Timeline
+      </a>
+      <a class="nav-link" href="#">
+        <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        About
+      </a>
+    </div>
+
+    <!-- Right actions -->
+    <div id="nav-actions">
+      <button class="nav-icon-btn" title="Search">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+      </button>
+      <button class="nav-icon-btn" title="Bookmark">
+        <svg viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+      </button>
+      <button class="nav-icon-btn" title="Share">
+        <svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.59 13.51l6.83 3.98M15.41 6.51l-6.82 3.98"/></svg>
+      </button>
+      <button class="nav-cta">Get Started</button>
+    </div>
+  </nav>
+
+  <!-- Loading screen -->
+  <div id="loading">
+    <div id="loading-bar-track">
+      <div id="loading-bar-fill"></div>
+    </div>
+    <p id="loading-text">Loading frames… 0 / 240</p>
+  </div>
+
+  <!-- Top progress bar -->
+  <div id="progress-bar"></div>
+
+  <!-- Scroll driver + sticky scene -->
+  <div id="scroll-driver">
+    <div id="sticky-scene">
+      <div id="bg-gradient"></div>
+      <canvas id="three-canvas"></canvas>
+
+      <div id="hero">
+        <h1>Every Frame<br>Tells a Story</h1>
+        <p>Scroll to explore — forward & back</p>
+      </div>
+
+      <div id="scroll-hint">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 5v14M5 12l7 7 7-7"/>
+        </svg>
+        Scroll
+      </div>
+    </div>
+  </div>
+
+  <div id="frame-counter">frame 1 / 240</div>
+
+  <!-- Control buttons -->
+  <div id="controls">
+    <button class="ctrl-btn" id="btn-prev">
+      <svg viewBox="0 0 16 16"><path d="M10 3L4 8l6 5V3z" fill="currentColor"/><rect x="3" y="3" width="2" height="10" rx="1" fill="currentColor"/></svg>
+      Prev
+    </button>
+    <div class="ctrl-divider"></div>
+    <button class="ctrl-btn active" id="btn-play">
+      <svg id="play-icon" viewBox="0 0 16 16"><path d="M3 2.5l10 5.5-10 5.5V2.5z" fill="currentColor"/></svg>
+      <svg id="pause-icon" viewBox="0 0 16 16" style="display:none"><path d="M4 2h3v12H4V2zm5 0h3v12H9V2z" fill="currentColor"/></svg>
+      <span id="play-label">Play</span>
+    </button>
+    <div class="ctrl-divider"></div>
+    <button class="ctrl-btn" id="btn-next">
+      Next
+      <svg viewBox="0 0 16 16"><path d="M6 3l6 5-6 5V3z" fill="currentColor"/><rect x="11" y="3" width="2" height="10" rx="1" fill="currentColor"/></svg>
+    </button>
+    <div class="ctrl-divider"></div>
+    <button class="ctrl-btn" id="btn-restart">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 8a5.5 5.5 0 1 0 1-3.1"/><path d="M1 3.5l2 2 2-2"/></svg>
+      Restart
+    </button>
+  </div>
+
+  <!-- Three.js from CDN -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.163.0/build/three.module.js"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    const TOTAL_FRAMES = 240;
+    const FRAME_PREFIX = './ezgif-frame-';
+    const FRAME_SUFFIX = '.png';
+
+    // ── Helpers ─────────────────────────────────────────────────────────────
+    function framePath(i) {
+      const n = String(i).padStart(3, '0');
+      return `${FRAME_PREFIX}${n}${FRAME_SUFFIX}`;
+    }
+
+    // ── Three.js setup ───────────────────────────────────────────────────────
+    const canvas  = document.getElementById('three-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+
+    const scene  = new THREE.Scene();
+    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+    // Full-screen quad
+    const geo      = new THREE.PlaneGeometry(2, 2);
+    const material = new THREE.MeshBasicMaterial({ transparent: true, map: null });
+    const mesh     = new THREE.Mesh(geo, material);
+    scene.add(mesh);
+
+    // ── Load all frames ──────────────────────────────────────────────────────
+    const textures   = new Array(TOTAL_FRAMES).fill(null);
+    const loadingBar = document.getElementById('loading-bar-fill');
+    const loadingTxt = document.getElementById('loading-text');
+    const loadingEl  = document.getElementById('loading');
+
+    let loadedCount = 0;
+
+    function onFrameLoaded() {
+      loadedCount++;
+      const pct = loadedCount / TOTAL_FRAMES;
+      loadingBar.style.width = `${pct * 100}%`;
+      loadingTxt.textContent = `Loading frames… ${loadedCount} / ${TOTAL_FRAMES}`;
+      if (loadedCount === TOTAL_FRAMES) {
+        // All ready — kick off
+        loadingEl.classList.add('hidden');
+        material.map = textures[0];
+        material.needsUpdate = true;
+        renderer.render(scene, camera);
+      }
+    }
+
+    const loader = new THREE.TextureLoader();
+    for (let i = 0; i < TOTAL_FRAMES; i++) {
+      loader.load(
+        framePath(i + 1),
+        (tex) => {
+          tex.colorSpace = THREE.SRGBColorSpace;
+          textures[i] = tex;
+          onFrameLoaded();
+        },
+        undefined,
+        () => {
+          // Create a blank 1×1 placeholder on error so indices stay aligned
+          textures[i] = new THREE.Texture();
+          onFrameLoaded();
+        }
+      );
+    }
+
+    // ── Scroll → frame mapping ───────────────────────────────────────────────
+    let currentFrame = 0;
+    const progressBar   = document.getElementById('progress-bar');
+    const frameCounter  = document.getElementById('frame-counter');
+    const scrollHint    = document.getElementById('scroll-hint');
+
+    function getScrollProgress() {
+      const scrollTop = window.scrollY;
+      const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+      return maxScroll > 0 ? scrollTop / maxScroll : 0;
+    }
+
+    function setFrame(index) {
+      const clamped = Math.max(0, Math.min(TOTAL_FRAMES - 1, index));
+      if (clamped === currentFrame && material.map !== null) return;
+      currentFrame = clamped;
+      if (textures[clamped]) {
+        material.map = textures[clamped];
+        material.needsUpdate = true;
+      }
+      frameCounter.textContent = `frame ${clamped + 1} / ${TOTAL_FRAMES}`;
+    }
+
+    // Smooth lerp for sub-frame interpolation feel
+    let targetFrame = 0;
+    let displayFrame = 0;
+
+    const hero = document.getElementById('hero');
+    let heroOffsetY = 0;
+    let targetHeroOffsetY = 0;
+
+    function onScroll() {
+      const progress = getScrollProgress();
+      targetFrame = progress * (TOTAL_FRAMES - 1);
+
+      // Update progress bar
+      progressBar.style.width = `${progress * 100}%`;
+
+      // Parallax: shift headline upward slightly as user scrolls
+      targetHeroOffsetY = progress * -80;
+
+      // Fade out scroll hint after first scroll
+      if (progress > 0.01) {
+        scrollHint.style.opacity = '0';
+        scrollHint.style.transition = 'opacity 0.5s';
+      } else {
+        scrollHint.style.opacity = '';
+      }
+    }
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+
+    // ── Play / Pause / Restart buttons ──────────────────────────────────────
+    const btnPlay    = document.getElementById('btn-play');
+    const btnRestart = document.getElementById('btn-restart');
+    const playIcon   = document.getElementById('play-icon');
+    const pauseIcon  = document.getElementById('pause-icon');
+    const playLabel  = document.getElementById('play-label');
+
+    let isPlaying = false;
+    let autoFrame = 0;
+    let autoDir   = 1; // 1 = forward, -1 = reverse
+
+    btnPlay.addEventListener('click', () => {
+      isPlaying = !isPlaying;
+      playIcon.style.display  = isPlaying ? 'none'  : '';
+      pauseIcon.style.display = isPlaying ? ''      : 'none';
+      playLabel.textContent   = isPlaying ? 'Pause' : 'Play';
+      btnPlay.classList.toggle('active', isPlaying);
+      if (isPlaying) autoFrame = displayFrame;
+    });
+
+    btnRestart.addEventListener('click', () => {
+      isPlaying  = true;
+      autoDir    = 1;
+      autoFrame  = 0;
+      displayFrame = 0;
+      targetFrame  = 0;
+      playIcon.style.display  = 'none';
+      pauseIcon.style.display = '';
+      playLabel.textContent   = 'Pause';
+      btnPlay.classList.add('active');
+    });
+
+    document.getElementById('btn-prev').addEventListener('click', () => {
+      isPlaying = false;
+      playIcon.style.display  = '';
+      pauseIcon.style.display = 'none';
+      playLabel.textContent   = 'Play';
+      btnPlay.classList.remove('active');
+      targetFrame  = Math.max(0, Math.round(displayFrame) - 10);
+      displayFrame = targetFrame;
+      autoFrame    = targetFrame;
+    });
+
+    document.getElementById('btn-next').addEventListener('click', () => {
+      isPlaying = false;
+      playIcon.style.display  = '';
+      pauseIcon.style.display = 'none';
+      playLabel.textContent   = 'Play';
+      btnPlay.classList.remove('active');
+      targetFrame  = Math.min(TOTAL_FRAMES - 1, Math.round(displayFrame) + 10);
+      displayFrame = targetFrame;
+      autoFrame    = targetFrame;
+    });
+
+    // Nav link active state
+    document.querySelectorAll('.nav-link').forEach(link => {
+      link.addEventListener('click', e => {
+        e.preventDefault();
+        document.querySelectorAll('.nav-link').forEach(l => l.classList.remove('active'));
+        link.classList.add('active');
+      });
+    });
+
+    // ── Render loop ──────────────────────────────────────────────────────────
+    function animate() {
+      requestAnimationFrame(animate);
+
+      // Auto-play advances frames independently of scroll
+      if (isPlaying) {
+        autoFrame += autoDir * 0.5;
+        if (autoFrame >= TOTAL_FRAMES - 1) { autoFrame = TOTAL_FRAMES - 1; autoDir = -1; }
+        if (autoFrame <= 0)               { autoFrame = 0;                 autoDir =  1; }
+        targetFrame  = autoFrame;
+        displayFrame = autoFrame;
+      }
+
+      // Smooth lerp toward target frame
+      displayFrame += (targetFrame - displayFrame) * 0.18;
+      setFrame(Math.round(displayFrame));
+
+      // Parallax lerp for headline
+      heroOffsetY += (targetHeroOffsetY - heroOffsetY) * 0.08;
+      hero.style.transform = `translateY(calc(-50% + ${heroOffsetY}px))`;
+
+      renderer.render(scene, camera);
+    }
+
+    animate();
+
+    // ── Resize ───────────────────────────────────────────────────────────────
+    window.addEventListener('resize', () => {
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.render(scene, camera);
+    });
+  </script>
+</body>
+</html>
